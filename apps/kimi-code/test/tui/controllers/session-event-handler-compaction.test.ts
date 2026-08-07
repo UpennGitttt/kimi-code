@@ -23,6 +23,7 @@ function makeHost() {
     },
     session: { id: 's1' },
     aborted: false,
+    tickTerminalTitle: vi.fn(),
     sessionEventUnsubscribe: undefined,
     streamingUI: {
       setTurnId: vi.fn(),

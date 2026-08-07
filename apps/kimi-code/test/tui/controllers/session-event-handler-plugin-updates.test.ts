@@ -36,6 +36,7 @@ function makeHost() {
     },
     session: {},
     aborted: false,
+    tickTerminalTitle: vi.fn(),
     sessionEventUnsubscribe: undefined,
     streamingUI,
     requireSession: vi.fn(() => ({})),

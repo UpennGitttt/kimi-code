@@ -49,7 +49,11 @@ function makeDriverWithTerminalProgress(): {
   const setProgress = vi.fn<(active: boolean) => void>();
   const driver = new KimiTUI({} as never, makeStartupInput()) as unknown as ActivityDriver;
   vi.spyOn(driver.state.ui, 'requestRender').mockImplementation(() => {});
-  driver.state.terminal = { columns: 80, setProgress } as unknown as TUIState['terminal'];
+  driver.state.terminal = {
+    columns: 80,
+    setProgress,
+    setTitle: () => {},
+  } as unknown as TUIState['terminal'];
   driver.state.terminalState.supportsProgress = true;
   return { driver, state: driver.state, setProgress };
 }

@@ -116,6 +116,7 @@ interface MessageDriver {
   };
   init(): Promise<boolean>;
   handleUserInput(text: string): void;
+  updateActivityPane(): void;
   persistInputHistory(text: string): Promise<void>;
   sendQueuedMessage(session: unknown, item: QueuedMessage): void;
   getCurrentSessionId(): string;
@@ -6335,6 +6336,140 @@ command = "vim"
     } finally {
       process.title = originalTitle;
     }
+  });
+
+  it('prefixes the terminal title with the activity status on transitions', async () => {
+    const { driver } = await makeDriver(makeSession({ id: 'ses-1' }));
+    const setTitle = vi.spyOn(driver.state.terminal, 'setTitle').mockImplementation(() => {});
+
+    driver.sessionEventHandler.handleEvent(
+      {
+        type: 'session.meta.updated',
+        sessionId: 'ses-1',
+        agentId: 'main',
+        title: 'Fix login page',
+      } as Event,
+      () => {},
+    );
+    expect(setTitle).toHaveBeenCalledWith('Fix login page');
+    setTitle.mockClear();
+
+    driver.state.appState.streamingPhase = 'thinking';
+    driver.updateActivityPane();
+    expect(setTitle).toHaveBeenCalledTimes(1);
+    expect(setTitle).toHaveBeenCalledWith('🌓 Working · Fix login page');
+
+    // Same state again: the cached title is not rewritten.
+    driver.updateActivityPane();
+    expect(setTitle).toHaveBeenCalledTimes(1);
+
+    driver.state.appState.streamingPhase = 'idle';
+    driver.updateActivityPane();
+    expect(setTitle).toHaveBeenCalledTimes(2);
+    expect(setTitle).toHaveBeenLastCalledWith('Fix login page');
+  });
+
+  it('advances the working moon on session events without a timer', async () => {
+    const { driver } = await makeDriver(makeSession({ id: 'ses-1' }));
+    vi.useFakeTimers();
+    try {
+      const setTitle = vi.spyOn(driver.state.terminal, 'setTitle').mockImplementation(() => {});
+
+      driver.sessionEventHandler.handleEvent(
+        {
+          type: 'session.meta.updated',
+          sessionId: 'ses-1',
+          agentId: 'main',
+          title: 'Fix login page',
+        } as Event,
+        () => {},
+      );
+      driver.state.appState.streamingPhase = 'thinking';
+      driver.updateActivityPane();
+      expect(setTitle).toHaveBeenLastCalledWith('🌓 Working · Fix login page');
+      const callsAfterStart = setTitle.mock.calls.length;
+
+      // Session activity advances the moon one frame past the rest glyph.
+      vi.advanceTimersByTime(200);
+      driver.sessionEventHandler.handleEvent(
+        { type: 'warning', sessionId: 'ses-1', agentId: 'main', message: 'tick' } as Event,
+        () => {},
+      );
+      expect(setTitle).toHaveBeenLastCalledWith('🌔 Working · Fix login page');
+
+      // Immediate follow-up events are throttled — no rewrite.
+      driver.sessionEventHandler.handleEvent(
+        { type: 'warning', sessionId: 'ses-1', agentId: 'main', message: 'tick' } as Event,
+        () => {},
+      );
+      expect(setTitle).toHaveBeenCalledTimes(callsAfterStart + 1);
+
+      // After the throttle window the moon advances again.
+      vi.advanceTimersByTime(200);
+      driver.sessionEventHandler.handleEvent(
+        { type: 'warning', sessionId: 'ses-1', agentId: 'main', message: 'tick' } as Event,
+        () => {},
+      );
+      expect(setTitle).toHaveBeenLastCalledWith('🌕 Working · Fix login page');
+
+      // Once idle, events no longer touch the title.
+      driver.state.appState.streamingPhase = 'idle';
+      driver.updateActivityPane();
+      expect(setTitle).toHaveBeenLastCalledWith('Fix login page');
+      const callsAtIdle = setTitle.mock.calls.length;
+      vi.advanceTimersByTime(200);
+      driver.sessionEventHandler.handleEvent(
+        { type: 'warning', sessionId: 'ses-1', agentId: 'main', message: 'tick' } as Event,
+        () => {},
+      );
+      expect(setTitle).toHaveBeenCalledTimes(callsAtIdle);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows Action Required in the terminal title while approval is pending', async () => {
+    const { driver, session } = await makeDriver(makeSession({ id: 'ses-1' }));
+    const approvalHandler = vi.mocked(session.setApprovalHandler).mock.calls[0]?.[0] as
+      | ((request: ApprovalRequest) => Promise<ApprovalResponse>)
+      | undefined;
+    if (approvalHandler === undefined) throw new Error('expected approval handler');
+    const setTitle = vi.spyOn(driver.state.terminal, 'setTitle').mockImplementation(() => {});
+
+    driver.sessionEventHandler.handleEvent(
+      {
+        type: 'session.meta.updated',
+        sessionId: 'ses-1',
+        agentId: 'main',
+        title: 'Fix login page',
+      } as Event,
+      () => {},
+    );
+    driver.state.appState.streamingPhase = 'thinking';
+    driver.updateActivityPane();
+    expect(setTitle).toHaveBeenLastCalledWith('🌓 Working · Fix login page');
+
+    const response = approvalHandler({
+      turnId: 1,
+      toolCallId: 'call_bash',
+      toolName: 'Bash',
+      action: 'Run shell command',
+      display: {
+        kind: 'generic',
+        summary: 'Run shell command',
+        detail: { command: 'echo ok', description: 'Run a shell command' },
+      },
+    });
+    await vi.waitFor(() => {
+      expect(driver.state.editorContainer.children[0]).toBeInstanceOf(ApprovalPanelComponent);
+    });
+    expect(setTitle).toHaveBeenLastCalledWith('[ ! ] Action Required · Fix login page');
+
+    (driver.state.editorContainer.children[0] as ApprovalPanelComponent).handleInput('1');
+    await expect(response).resolves.toMatchObject({ decision: 'approved' });
+    await vi.waitFor(() => {
+      expect(setTitle).toHaveBeenLastCalledWith('🌓 Working · Fix login page');
+    });
   });
 
   it('forks the active session and stays in the source session', async () => {

@@ -303,6 +303,21 @@ describe('KimiTUI signal handlers', () => {
     expect(process.listenerCount('SIGTERM')).toBe(beforeSigterm);
   });
 
+  it('stop() leaves the terminal title in its idle form', async () => {
+    const { driver, tui } = makeDriver();
+    const setTitle = vi.spyOn(driver.state.terminal, 'setTitle').mockImplementation(() => {});
+    vi.spyOn(driver.state.terminal, 'drainInput').mockImplementation(async () => {});
+    vi.spyOn(driver.state.ui, 'stop').mockImplementation(() => {});
+    driver.state.appState.sessionTitle = 'Fix login page';
+    driver.state.appState.streamingPhase = 'thinking';
+    tui.updateTerminalTitle();
+    expect(setTitle).toHaveBeenLastCalledWith('🌓 Working · Fix login page');
+
+    await tui.stop();
+
+    expect(setTitle).toHaveBeenLastCalledWith('Fix login page');
+  });
+
   it('stop() drains terminal input before stopping the UI and exiting', async () => {
     const { driver, tui } = makeDriver();
     const events: string[] = [];

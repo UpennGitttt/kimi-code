@@ -104,11 +104,9 @@ import {
   LLM_NOT_SET_MESSAGE,
   MAIN_AGENT_ID,
   NO_ACTIVE_SESSION_MESSAGE,
-  PRODUCT_NAME,
   SESSIONLESS_STARTUP_NOTICE,
 } from './constant/kimi-tui';
 import { CHROME_GUTTER } from './constant/rendering';
-import { MAX_TERMINAL_TITLE_LENGTH } from './constant/terminal';
 import { AuthFlowController } from './controllers/auth-flow';
 import { BtwPanelController } from './controllers/btw-panel';
 import { ClipboardImageHintController } from './controllers/clipboard-image-hint';
@@ -157,6 +155,12 @@ import { thinkingEffortFromConfig } from './utils/thinking-config';
 import { combineStartupNotice, isOAuthLoginRequiredError } from './utils/startup';
 import { installTerminalFocusTracking } from './utils/terminal-focus';
 import { notifyTerminalOnce } from './utils/terminal-notification';
+import {
+  buildTerminalTitle,
+  terminalTitleLabel,
+  TerminalTitleTicker,
+  type TerminalTitleStatus,
+} from './utils/terminal-title';
 import { installTerminalThemeTracking } from './utils/terminal-theme';
 import { detectTmuxKeyboardWarning } from './utils/tmux-keyboard';
 import {
@@ -966,6 +970,18 @@ export class KimiTUI {
         await this.state.terminal.drainInput();
       } catch {
         // best effort — the terminal may already be dead (SIGHUP / EIO).
+      }
+      try {
+        // Leave the title in its idle form so a closed session does not keep
+        // advertising Working / Action Required in tabs and pane titles.
+        const title = buildTerminalTitle(
+          terminalTitleLabel(this.state.appState.sessionTitle),
+          'idle',
+        );
+        this.state.terminal.setTitle(title);
+        this.state.terminalState.lastTitle = title;
+      } catch {
+        // best effort — the terminal may already be dead.
       }
       try {
         this.state.ui.stop();
@@ -1976,10 +1992,25 @@ export class KimiTUI {
     }
   }
 
+  private readonly terminalTitleTicker = new TerminalTitleTicker();
+
   updateTerminalTitle(): void {
-    const trimmed = this.state.appState.sessionTitle?.trim() ?? '';
-    const label = trimmed.length > 0 ? trimmed.slice(0, MAX_TERMINAL_TITLE_LENGTH) : PRODUCT_NAME;
-    this.state.terminal.setTitle(label);
+    const status = this.terminalTitleStatus();
+    const glyph = this.terminalTitleTicker.transition(status, Date.now());
+    const label = terminalTitleLabel(this.state.appState.sessionTitle);
+    const title =
+      status === 'working'
+        ? buildTerminalTitle(label, status, glyph)
+        : buildTerminalTitle(label, status);
+    if (this.state.terminalState.lastTitle === title) return;
+    this.state.terminal.setTitle(title);
+    this.state.terminalState.lastTitle = title;
+  }
+
+  /** Drives the working moon from the session event stream; see the ticker. */
+  tickTerminalTitle(): void {
+    if (this.terminalTitleTicker.tick(this.terminalTitleStatus(), Date.now()) === null) return;
+    this.updateTerminalTitle();
   }
 
   resetSessionRuntime(): void {
@@ -2695,6 +2726,7 @@ export class KimiTUI {
       };
     }
     this.syncTerminalProgress(this.shouldShowTerminalProgress(effectiveMode));
+    this.updateTerminalTitle();
     const placeSpinnerInAgentSwarm = this.shouldPlaceActivitySpinnerInAgentSwarm(effectiveMode);
     const activityModeKey = `${effectiveMode}:${placeSpinnerInAgentSwarm ? 'swarm' : 'pane'}`;
 
@@ -3011,6 +3043,19 @@ export class KimiTUI {
       effectiveMode === 'composing' ||
       effectiveMode === 'tool'
     );
+  }
+
+  // Attention states win over activity states: a pending approval/question
+  // means the agent cannot make progress until the user responds, even if a
+  // turn is technically still running underneath.
+  private terminalTitleStatus(): TerminalTitleStatus {
+    if (
+      this.state.livePane.pendingApproval !== null ||
+      this.state.livePane.pendingQuestion !== null
+    ) {
+      return 'action-required';
+    }
+    return this.shouldShowTerminalProgress(this.resolveActivityPaneMode()) ? 'working' : 'idle';
   }
 
   private shouldPlaceActivitySpinnerInAgentSwarm(

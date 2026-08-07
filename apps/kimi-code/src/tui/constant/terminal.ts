@@ -35,6 +35,15 @@ export const OSC11_RESPONSE_PREFIX_NO_ESC = "]11;rgb:";
 export const MAX_TERMINAL_NOTIFICATION_MESSAGE_LENGTH = 240;
 export const MAX_TERMINAL_TITLE_LENGTH = 32;
 
+// Status prefixes for the OSC 0 window title. The working state reuses the
+// MoonLoader moon frames (MOON_SPINNER_FRAMES in constant/rendering.ts) so the
+// title shares the activity indicator's brand language; the rest glyph is the
+// half-lit frame. Frames advance on session events (see tickTerminalTitle),
+// never on a timer — a quiet terminal shows the rest frame.
+export const TERMINAL_TITLE_WORKING_GLYPH_REST = '🌓';
+export const TERMINAL_TITLE_TICK_THROTTLE_MS = 80;
+export const TERMINAL_TITLE_ACTION_REQUIRED_PREFIX = '[ ! ] Action Required · ';
+
 // OSC 11 probing must be short because unsupported terminals do not reply.
 export const TERMINAL_THEME_DETECT_TIMEOUT_MS = 250;
 export const TERMINAL_THEME_INPUT_BUFFER_MAX_LENGTH = 512;

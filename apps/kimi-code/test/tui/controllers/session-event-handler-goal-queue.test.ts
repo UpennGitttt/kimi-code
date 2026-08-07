@@ -63,6 +63,7 @@ function makeHost(options: { createGoalRejects?: boolean } = {}) {
     },
     session,
     aborted: false,
+    tickTerminalTitle: vi.fn(),
     sessionEventUnsubscribe: undefined,
     streamingUI: {
       setTurnId: vi.fn(),

@@ -11,6 +11,7 @@ export interface TerminalState {
   supportsProgress: boolean;
   insideTmux: boolean;
   progressActive: boolean;
+  lastTitle: string | null;
 }
 
 export function createTerminalState(): TerminalState {
@@ -21,5 +22,6 @@ export function createTerminalState(): TerminalState {
     supportsProgress: supportsTerminalProgress(),
     insideTmux: isInsideTmux(),
     progressActive: false,
+    lastTitle: null,
   };
 }
